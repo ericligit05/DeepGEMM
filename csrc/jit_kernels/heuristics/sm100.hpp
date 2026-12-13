@@ -56,7 +56,22 @@ struct SM100ArchSpec {
             desc.gemm_type == GemmType::MGroupedMasked) {
             const bool swap_ab = true;
             const auto block_n = 128;
-            const auto block_m = heuristics_runtime->get_mk_alignment_for_contiguous_layout();
+            const auto alignment = heuristics_runtime->get_mk_alignment_for_contiguous_layout();
+            auto block_m = alignment;
+            // A masked group's rows are its own buffer, so the token block only has to divide the per-group M (a
+            // multiple of the alignment). At decode loads most of a 128-token block is padding the tensor cores
+            // and the epilogue still process; on FP8 x FP8, take the smallest of 32 and 64 tokens that holds the
+            // expected load with a third of headroom, since loads per expert vary around it
+            if (desc.gemm_type == GemmType::MGroupedMasked and
+                desc.a_dtype == torch::kFloat8_e4m3fn and desc.b_dtype == torch::kFloat8_e4m3fn) {
+                for (const int small_block_m: {32, 64}) {
+                    if (small_block_m < alignment and alignment % small_block_m == 0 and
+                        desc.get_expected_m() * 4 <= small_block_m * 3) {
+                        block_m = small_block_m;
+                        break;
+                    }
+                }
+            }
             const auto cluster_m = 1;
             const auto cluster_n = ceil_div(desc.n, block_n) % 2 == 0 and desc.num_sms % 2 == 0 ? 2 : 1;
             const auto layout = Layout{swap_ab, block_m, block_n, block_k, cluster_m, cluster_n};

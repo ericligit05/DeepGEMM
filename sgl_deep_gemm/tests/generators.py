@@ -215,7 +215,8 @@ def enumerate_m_grouped_contiguous(dtype: torch.dtype) -> Generator:
 def enumerate_m_grouped_masked(dtype: torch.dtype) -> Generator:
     quant_config_list = QuantConfig.get_list_from_dtype(dtype)
     max_m = 4096
-    m_group_list = [(32, 192), (6, 1024), (32, 20), (6, 20)]
+    # (32, 20) and (32, 40) take the 32- and 64-token blocks SM100 picks for FP8 masked GEMMs at decode loads
+    m_group_list = [(32, 192), (6, 1024), (32, 20), (6, 20), (32, 40)]
     n_k_list = [(6144, 7168), (7168, 3072), (4096, 4096), (4096, 2048)]
     for kernel_type in get_kernel_types(dtype):
         for quant_config in quant_config_list:
